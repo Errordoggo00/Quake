@@ -5,6 +5,9 @@
 #include "QW/client/quakedef.h"
 
 vec3_t vec3_origin = {0, 0, 0};
+int nanmask = 255 << 23;
+extern vec3_t player_mins;
+extern vec3_t player_maxs;
 
 int PM_ClipVelocity(vec3_t input, vec3_t normal, vec3_t output,
 	float overbounce);
@@ -17,6 +20,7 @@ int QW_TestServerClipVelocity(float input[3], float normal[3],
 	float output[3], float overbounce);
 void QW_TestServerAddGravity(float velocity[3], float gravity,
 	float frame_time, float scale);
+void QW_TestServerCheckVelocity(float velocity[3], float max_velocity);
 
 void Sys_Error(char *format, ...)
 {
@@ -62,13 +66,32 @@ static void print_vec3(const char *label, vec3_t value)
 		value[0], value[1], value[2]);
 }
 
+static int valid_bounds(vec3_t mins, vec3_t maxs, const char *label)
+{
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		if (mins[i] > maxs[i])
+		{
+			fprintf(stderr, "%s minimum bounds must not exceed maximum bounds.\n",
+				label);
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
 int main(void)
 {
 	int choice, blocked;
 	float overbounce, wishspeed;
 	vec3_t input, normal, output, direction;
 
+menu:
 	printf("Choose a function to test:\n");
+	printf("0. Quit\n");
 	printf("1. PM_ClipVelocity\n");
 	printf("2. PM_Accelerate\n");
 	printf("3. PM_AirAccelerate\n");
@@ -76,9 +99,12 @@ int main(void)
 	printf("5. PM_PlayerMove collision trace\n");
 	printf("6. Server ClipVelocity\n");
 	printf("7. Server gravity\n");
+	printf("8. Server velocity maximum/minimum clamp\n");
 	printf("Selection: ");
 	if (!read_int("", &choice))
 		goto invalid_input;
+	if (choice == 0)
+		return 0;
 
 	if (choice == 1)
 	{
@@ -137,9 +163,14 @@ int main(void)
 		if (!read_vec3("Obstacle origin", world->origin)
 			|| !read_vec3("Obstacle minimum bounds", world->mins)
 			|| !read_vec3("Obstacle maximum bounds", world->maxs)
+			|| !read_vec3("Player minimum bounds", player_mins)
+			|| !read_vec3("Player maximum bounds", player_maxs)
 			|| !read_vec3("Player start position", start)
 			|| !read_vec3("Player end position", end))
 			goto invalid_input;
+		if (!valid_bounds(world->mins, world->maxs, "Obstacle")
+			|| !valid_bounds(player_mins, player_maxs, "Player"))
+			return 1;
 
 		world->model = NULL;
 		pmove.numphysent = 1;
@@ -175,13 +206,27 @@ int main(void)
 		QW_TestServerAddGravity(pmove.velocity, gravity, frame_time, scale);
 		print_vec3("Resulting velocity", pmove.velocity);
 	}
+	else if (choice == 8)
+	{
+		float max_velocity;
+
+		if (!read_vec3("Initial velocity", pmove.velocity)
+			|| !read_float("Maximum velocity: ", &max_velocity))
+			goto invalid_input;
+
+		QW_TestServerCheckVelocity(pmove.velocity, max_velocity);
+		printf("Velocity bounds: [%.3f, %.3f]\n",
+			-max_velocity, max_velocity);
+		print_vec3("Resulting velocity", pmove.velocity);
+	}
 	else
 	{
 		printf("Invalid selection.\n");
-		return 1;
+		goto menu;
 	}
 
-	return 0;
+	printf("\n");
+	goto menu;
 
 invalid_input:
 	fprintf(stderr, "Invalid or missing input; enter numeric values.\n");
