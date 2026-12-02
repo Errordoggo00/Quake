@@ -303,6 +303,11 @@ static int valid_bounds(vec3_t mins, vec3_t maxs, const char *label)
 	return 1;
 }
 
+static void print_value_usage(const char *usage)
+{
+	printf("  Used for: %s\n", usage);
+}
+
 int main(void)
 {
 	int choice = 1, blocked;
@@ -335,6 +340,7 @@ menu:
 	printf("6. Slide server velocity away from a surface\n");
 	printf("7. Apply gravity to server velocity\n");
 	printf("8. Clamp each velocity axis to a maximum speed\n");
+	print_value_usage("choosing which function will run");
 	if (!read_int_range("Selection", &choice, 0, 8))
 		goto invalid_input;
 	if (choice == 0)
@@ -346,10 +352,13 @@ menu:
 		normal[0] = normal[1] = 0;
 		normal[2] = 1;
 		overbounce = 1.0f;
+		print_value_usage("the velocity that will be reflected or pushed away");
 		if (!read_vec3_range("Input velocity (units per second)", input,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
-			|| !read_vec3_range("Surface normal (direction away from the surface; use -1 to 1 per axis)", normal, -1.0f, 1.0f)
-			|| !read_float_range("Overbounce (1.0 keeps speed, greater values push away faster)", &overbounce, 0.0f, 10.0f))
+			|| (print_value_usage("describing the surface direction used to calculate reflection"), 0)
+			|| !read_vec3_range("Surface normal (use -1 to 1 per axis)", normal, -1.0f, 1.0f)
+			|| (print_value_usage("controlling how strongly the velocity reflects away from the surface"), 0)
+			|| !read_float_range("Overbounce (1.0 keeps speed)", &overbounce, 0.0f, 10.0f))
 			goto invalid_input;
 
 		blocked = PM_ClipVelocity(input, normal, output, overbounce);
@@ -369,17 +378,24 @@ menu:
 		movevars.accelerate = 10.0f;
 		frametime = 0.013f;
 		pmove.waterjumptime = 0.0f;
+		print_value_usage("the player's starting velocity before acceleration");
 		if (!read_vec3_range("Initial velocity (units per second)", pmove.velocity,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
-			|| !read_vec3_range("Wish direction (normalized direction; use -1 to 1 per axis)", direction, -1.0f, 1.0f)
+			|| (print_value_usage("the direction the player wants to move"), 0)
+			|| !read_vec3_range("Wish direction (use -1 to 1 per axis)", direction, -1.0f, 1.0f)
+			|| (print_value_usage("the target horizontal or air movement speed"), 0)
 			|| !read_float_range("Desired movement speed (units per second)", &wishspeed, 0.0f,
 				MAX_TEST_MOVESPEED)
+			|| (print_value_usage("how quickly the player's velocity is allowed to change"), 0)
 			|| !read_float_range("Acceleration strength", &movevars.accelerate,
 				0.0f, 1000.0f)
+			|| (print_value_usage("how much real time one movement step represents"), 0)
 			|| !read_float_range("Frame time (seconds)", &frametime,
 				0.0f, MAX_TEST_FRAMETIME)
+			|| (print_value_usage("whether acceleration should stop for a water-jump state"), 0)
 			|| !read_float_range("Water-jump time (0 for none; seconds)",
 				&pmove.waterjumptime, 0.0f, MAX_TEST_FRAMETIME)
+			|| (print_value_usage("whether the player is dead and should not accelerate"), 0)
 			|| !read_int_range("Dead player (0=no, 1=yes)", &dead, 0, 1))
 			goto invalid_input;
 
@@ -411,17 +427,24 @@ menu:
 		movevars.stopspeed = 100.0f;
 		waterlevel = 0;
 		onground = 1;
+		print_value_usage("the player's starting velocity before friction is applied");
 		if (!read_vec3_range("Initial velocity (units per second)", pmove.velocity,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
+			|| (print_value_usage("how long the friction effect lasts"), 0)
 			|| !read_float_range("Frame time (seconds)", &frametime,
 				0.0f, MAX_TEST_FRAMETIME)
+			|| (print_value_usage("how strongly friction slows movement on the ground"), 0)
 			|| !read_float_range("Ground friction strength", &movevars.friction,
 				0.0f, 1000.0f)
+			|| (print_value_usage("how strongly friction slows movement in water"), 0)
 			|| !read_float_range("Water friction strength",
 				&movevars.waterfriction, 0.0f, 1000.0f)
+			|| (print_value_usage("the speed used to calculate the ground stopping effect"), 0)
 			|| !read_float_range("Minimum speed used for ground stopping", &movevars.stopspeed,
 				0.0f, MAX_TEST_MOVESPEED)
+			|| (print_value_usage("selecting feet, waist, or head immersion in water"), 0)
 			|| !read_int_range("Water level (0=none, 1=feet, 2=waist, 3=head)", &waterlevel, 0, 3)
+			|| (print_value_usage("deciding whether ground friction is applied"), 0)
 			|| !read_int_range("Standing on the ground (0=no, 1=yes)", &onground,
 				0, 1))
 			goto invalid_input;
@@ -490,18 +513,25 @@ menu:
 		start[0] = start[1] = start[2] = 0;
 		end[0] = end[1] = end[2] = 0;
 
+		print_value_usage("the center position of the obstacle in the test world");
 		if (!read_vec3_range("Obstacle center position", world->origin,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
+			|| (print_value_usage("the lowest x, y, and z edges of the obstacle"), 0)
 			|| !read_vec3_range("Obstacle lowest corner (minimum x y z)", world->mins,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
+			|| (print_value_usage("the highest x, y, and z edges of the obstacle"), 0)
 			|| !read_vec3_range("Obstacle highest corner (maximum x y z)", world->maxs,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
+			|| (print_value_usage("the lowest corners of the player's collision box"), 0)
 			|| !read_vec3_range("Player collision lowest corner", player_mins,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
+			|| (print_value_usage("the highest corners of the player's collision box"), 0)
 			|| !read_vec3_range("Player collision highest corner", player_maxs,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
+			|| (print_value_usage("the position where the player starts moving"), 0)
 			|| !read_vec3_range("Player starting position", start,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
+			|| (print_value_usage("the position the player would reach if movement is unobstructed"), 0)
 			|| !read_vec3_range("Player desired ending position", end,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION))
 			goto invalid_input;
@@ -536,10 +566,13 @@ menu:
 		normal[0] = normal[1] = 0;
 		normal[2] = 1;
 		overbounce = 1.0f;
+		print_value_usage("the server-side velocity that will be reflected");
 		if (!read_vec3_range("Input velocity (units per second)", input,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
-			|| !read_vec3_range("Surface normal (direction away from the surface; use -1 to 1 per axis)", normal, -1.0f, 1.0f)
-			|| !read_float_range("Overbounce (1.0 keeps speed, greater values push away faster)", &overbounce, 0.0f, 10.0f))
+			|| (print_value_usage("describing the surface direction used for server-side reflection"), 0)
+			|| !read_vec3_range("Surface normal (use -1 to 1 per axis)", normal, -1.0f, 1.0f)
+			|| (print_value_usage("controlling the server-side reflection strength"), 0)
+			|| !read_float_range("Overbounce (1.0 keeps speed)", &overbounce, 0.0f, 10.0f))
 			goto invalid_input;
 
 		blocked = QW_TestServerClipVelocity(input, normal, output, overbounce);
@@ -553,11 +586,15 @@ menu:
 		vec3_t initial_velocity;
 
 		pmove.velocity[0] = pmove.velocity[1] = pmove.velocity[2] = 0;
+		print_value_usage("the starting velocity before gravity is applied");
 		if (!read_vec3_range("Initial velocity (units per second)", pmove.velocity,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
+			|| (print_value_usage("the base downward gravity strength"), 0)
 			|| !read_float_range("Gravity strength (positive pulls downward)", &gravity, 0.0f, 10000.0f)
+			|| (print_value_usage("how much simulated time passes during this step"), 0)
 			|| !read_float_range("Frame time (seconds)", &frame_time,
 				0.0f, MAX_TEST_FRAMETIME)
+			|| (print_value_usage("multiplying gravity, with negative values reversing it"), 0)
 			|| !read_float_range("Gravity scale (1.0 is normal, negative reverses gravity)", &scale, -10.0f, 10.0f))
 			goto invalid_input;
 
@@ -578,8 +615,10 @@ menu:
 		int i;
 
 		pmove.velocity[0] = pmove.velocity[1] = pmove.velocity[2] = 0;
+		print_value_usage("the velocity whose x, y, and z components may be limited");
 		if (!read_vec3_range("Initial velocity (units per second)", pmove.velocity,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
+			|| (print_value_usage("the positive and negative limit for each velocity axis"), 0)
 			|| !read_float_range("Maximum speed for each axis", &max_velocity,
 				0.0f, MAX_TEST_VELOCITY))
 			goto invalid_input;
