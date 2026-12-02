@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <float.h>
 #include <math.h>
+#include <string.h>
 
 #include "QW/client/quakedef.h"
 
@@ -46,20 +47,38 @@ void Con_DPrintf(char *format, ...)
 
 static int read_float(const char *prompt, float *value)
 {
+	char input[256];
+
 	printf("%s", prompt);
-	return scanf("%f", value) == 1;
+	if (!fgets(input, sizeof(input), stdin))
+		return 0;
+	if (strspn(input, " \t\r\n") == strlen(input))
+		return 1;
+	return sscanf(input, "%f", value) == 1;
 }
 
 static int read_int(const char *prompt, int *value)
 {
+	char input[256];
+
 	printf("%s", prompt);
-	return scanf("%d", value) == 1;
+	if (!fgets(input, sizeof(input), stdin))
+		return 0;
+	if (strspn(input, " \t\r\n") == strlen(input))
+		return 1;
+	return sscanf(input, "%d", value) == 1;
 }
 
 static int read_vec3(const char *prompt, vec3_t value)
 {
-	printf("%s (x y z): ", prompt);
-	return scanf("%f %f %f", &value[0], &value[1], &value[2]) == 3;
+	char input[256];
+
+	printf("%s\n  Enter three numbers separated by spaces (x y z): ", prompt);
+	if (!fgets(input, sizeof(input), stdin))
+		return 0;
+	if (strspn(input, " \t\r\n") == strlen(input))
+		return 1;
+	return sscanf(input, "%f %f %f", &value[0], &value[1], &value[2]) == 3;
 }
 
 #define MAX_TEST_VELOCITY 2000.0f
@@ -93,7 +112,13 @@ static float clamp_float(const char *name, float value, float minimum,
 static int read_float_range(const char *prompt, float *value, float minimum,
 	float maximum)
 {
-	if (!read_float(prompt, value))
+	char ranged_prompt[256];
+	float default_value = *value;
+
+	snprintf(ranged_prompt, sizeof(ranged_prompt),
+		"%s (allowed range: %.3g to %.3g; default: %.3g): ",
+		prompt, minimum, maximum, default_value);
+	if (!read_float(ranged_prompt, value))
 		return 0;
 	*value = clamp_float(prompt, *value, minimum, maximum);
 	return 1;
@@ -102,7 +127,17 @@ static int read_float_range(const char *prompt, float *value, float minimum,
 static int read_int_range(const char *prompt, int *value, int minimum,
 	int maximum)
 {
-	if (!read_int(prompt, value))
+	char ranged_prompt[256];
+	int default_value = *value;
+
+	snprintf(ranged_prompt, sizeof(ranged_prompt), "%s", prompt);
+	if (minimum != maximum)
+	{
+		snprintf(ranged_prompt, sizeof(ranged_prompt),
+			"%s (allowed range: %d to %d; default: %d): ",
+			prompt, minimum, maximum, default_value);
+	}
+	if (!read_int(ranged_prompt, value))
 		return 0;
 	if (*value < minimum)
 	{
@@ -121,8 +156,15 @@ static int read_vec3_range(const char *prompt, vec3_t value, float minimum,
 	float maximum)
 {
 	int i;
+	char ranged_prompt[512];
+	vec3_t default_value;
 
-	if (!read_vec3(prompt, value))
+	VectorCopy(value, default_value);
+	snprintf(ranged_prompt, sizeof(ranged_prompt),
+		"%s (allowed range for each axis: %.3g to %.3g; default: %.3g %.3g %.3g)",
+		prompt, minimum, maximum,
+		default_value[0], default_value[1], default_value[2]);
+	if (!read_vec3(ranged_prompt, value))
 		return 0;
 	for (i = 0; i < 3; i++)
 		value[i] = clamp_float(prompt, value[i], minimum, maximum);
@@ -263,33 +305,51 @@ static int valid_bounds(vec3_t mins, vec3_t maxs, const char *label)
 
 int main(void)
 {
-	int choice, blocked;
-	float overbounce, wishspeed;
+	int choice = 1, blocked;
+	float overbounce = 1.0f, wishspeed = 320.0f;
 	vec3_t input, normal, output, direction;
+
+	input[0] = input[1] = input[2] = 0;
+	normal[0] = normal[1] = normal[2] = 0;
+	normal[2] = 1;
+	direction[0] = 1;
+	direction[1] = direction[2] = 0;
+	pmove.velocity[0] = pmove.velocity[1] = pmove.velocity[2] = 0;
+	movevars.accelerate = 10.0f;
+	movevars.friction = 4.0f;
+	movevars.waterfriction = 4.0f;
+	movevars.stopspeed = 100.0f;
+	frametime = 0.013f;
+	pmove.waterjumptime = 0.0f;
+	waterlevel = 0;
+	onground = 1;
 
 menu:
 	printf("Choose a function to test:\n");
 	printf("0. Quit\n");
-	printf("1. PM_ClipVelocity\n");
-	printf("2. PM_Accelerate\n");
-	printf("3. PM_AirAccelerate\n");
-	printf("4. PM_Friction\n");
-	printf("5. PM_PlayerMove collision trace\n");
-	printf("6. Server ClipVelocity\n");
-	printf("7. Server gravity\n");
-	printf("8. Server velocity maximum/minimum clamp\n");
-	printf("Selection: ");
-	if (!read_int_range("", &choice, 0, 8))
+	printf("1. Slide velocity away from a surface (PM_ClipVelocity)\n");
+	printf("2. Accelerate on the ground (PM_Accelerate)\n");
+	printf("3. Accelerate in the air (PM_AirAccelerate)\n");
+	printf("4. Slow down with friction (PM_Friction)\n");
+	printf("5. Trace a player move for collisions (PM_PlayerMove)\n");
+	printf("6. Slide server velocity away from a surface\n");
+	printf("7. Apply gravity to server velocity\n");
+	printf("8. Clamp each velocity axis to a maximum speed\n");
+	if (!read_int_range("Selection", &choice, 0, 8))
 		goto invalid_input;
 	if (choice == 0)
 		return 0;
 
 	if (choice == 1)
 	{
-		if (!read_vec3_range("Input velocity", input,
+		input[0] = input[1] = input[2] = 0;
+		normal[0] = normal[1] = 0;
+		normal[2] = 1;
+		overbounce = 1.0f;
+		if (!read_vec3_range("Input velocity (units per second)", input,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
-			|| !read_vec3_range("Collision normal", normal, -1.0f, 1.0f)
-			|| !read_float_range("Overbounce: ", &overbounce, 0.0f, 10.0f))
+			|| !read_vec3_range("Surface normal (direction away from the surface; use -1 to 1 per axis)", normal, -1.0f, 1.0f)
+			|| !read_float_range("Overbounce (1.0 keeps speed, greater values push away faster)", &overbounce, 0.0f, 10.0f))
 			goto invalid_input;
 
 		blocked = PM_ClipVelocity(input, normal, output, overbounce);
@@ -299,21 +359,28 @@ menu:
 	}
 	else if (choice == 2 || choice == 3)
 	{
-		int dead;
+		int dead = 0;
 		vec3_t initial_velocity;
 
-		if (!read_vec3_range("Initial velocity", pmove.velocity,
+		pmove.velocity[0] = pmove.velocity[1] = pmove.velocity[2] = 0;
+		direction[0] = 1;
+		direction[1] = direction[2] = 0;
+		wishspeed = 320.0f;
+		movevars.accelerate = 10.0f;
+		frametime = 0.013f;
+		pmove.waterjumptime = 0.0f;
+		if (!read_vec3_range("Initial velocity (units per second)", pmove.velocity,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
-			|| !read_vec3_range("Wish direction", direction, -1.0f, 1.0f)
-			|| !read_float_range("Wish speed: ", &wishspeed, 0.0f,
+			|| !read_vec3_range("Wish direction (normalized direction; use -1 to 1 per axis)", direction, -1.0f, 1.0f)
+			|| !read_float_range("Desired movement speed (units per second)", &wishspeed, 0.0f,
 				MAX_TEST_MOVESPEED)
-			|| !read_float_range("Acceleration: ", &movevars.accelerate,
+			|| !read_float_range("Acceleration strength", &movevars.accelerate,
 				0.0f, 1000.0f)
-			|| !read_float_range("Frame time in seconds: ", &frametime,
+			|| !read_float_range("Frame time (seconds)", &frametime,
 				0.0f, MAX_TEST_FRAMETIME)
-			|| !read_float_range("Water-jump time (0 for none): ",
+			|| !read_float_range("Water-jump time (0 for none; seconds)",
 				&pmove.waterjumptime, 0.0f, MAX_TEST_FRAMETIME)
-			|| !read_int_range("Dead (0=no, 1=yes): ", &dead, 0, 1))
+			|| !read_int_range("Dead player (0=no, 1=yes)", &dead, 0, 1))
 			goto invalid_input;
 
 		VectorCopy(pmove.velocity, initial_velocity);
@@ -337,18 +404,25 @@ menu:
 		vec3_t initial_velocity;
 		float speed, drop, friction, control, newspeed;
 
-		if (!read_vec3_range("Initial velocity", pmove.velocity,
+		pmove.velocity[0] = pmove.velocity[1] = pmove.velocity[2] = 0;
+		frametime = 0.013f;
+		movevars.friction = 4.0f;
+		movevars.waterfriction = 4.0f;
+		movevars.stopspeed = 100.0f;
+		waterlevel = 0;
+		onground = 1;
+		if (!read_vec3_range("Initial velocity (units per second)", pmove.velocity,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
-			|| !read_float_range("Frame time in seconds: ", &frametime,
+			|| !read_float_range("Frame time (seconds)", &frametime,
 				0.0f, MAX_TEST_FRAMETIME)
-			|| !read_float_range("Ground friction: ", &movevars.friction,
+			|| !read_float_range("Ground friction strength", &movevars.friction,
 				0.0f, 1000.0f)
-			|| !read_float_range("Water friction: ",
+			|| !read_float_range("Water friction strength",
 				&movevars.waterfriction, 0.0f, 1000.0f)
-			|| !read_float_range("Stop speed: ", &movevars.stopspeed,
+			|| !read_float_range("Minimum speed used for ground stopping", &movevars.stopspeed,
 				0.0f, MAX_TEST_MOVESPEED)
-			|| !read_int_range("Water level (0-3): ", &waterlevel, 0, 3)
-			|| !read_int_range("On ground (0=no, 1=yes): ", &onground,
+			|| !read_int_range("Water level (0=none, 1=feet, 2=waist, 3=head)", &waterlevel, 0, 3)
+			|| !read_int_range("Standing on the ground (0=no, 1=yes)", &onground,
 				0, 1))
 			goto invalid_input;
 
@@ -404,19 +478,31 @@ menu:
 		vec3_t start, end;
 		vec3_t movement;
 
-		if (!read_vec3_range("Obstacle origin", world->origin,
+		world->origin[0] = world->origin[1] = world->origin[2] = 0;
+		world->mins[0] = world->mins[1] = -16;
+		world->mins[2] = -24;
+		world->maxs[0] = world->maxs[1] = 16;
+		world->maxs[2] = 32;
+		player_mins[0] = player_mins[1] = -16;
+		player_mins[2] = -24;
+		player_maxs[0] = player_maxs[1] = 16;
+		player_maxs[2] = 32;
+		start[0] = start[1] = start[2] = 0;
+		end[0] = end[1] = end[2] = 0;
+
+		if (!read_vec3_range("Obstacle center position", world->origin,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
-			|| !read_vec3_range("Obstacle minimum bounds", world->mins,
+			|| !read_vec3_range("Obstacle lowest corner (minimum x y z)", world->mins,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
-			|| !read_vec3_range("Obstacle maximum bounds", world->maxs,
+			|| !read_vec3_range("Obstacle highest corner (maximum x y z)", world->maxs,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
-			|| !read_vec3_range("Player minimum bounds", player_mins,
+			|| !read_vec3_range("Player collision lowest corner", player_mins,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
-			|| !read_vec3_range("Player maximum bounds", player_maxs,
+			|| !read_vec3_range("Player collision highest corner", player_maxs,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
-			|| !read_vec3_range("Player start position", start,
+			|| !read_vec3_range("Player starting position", start,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION)
-			|| !read_vec3_range("Player end position", end,
+			|| !read_vec3_range("Player desired ending position", end,
 				-MAX_TEST_POSITION, MAX_TEST_POSITION))
 			goto invalid_input;
 		if (!valid_bounds(world->mins, world->maxs, "Obstacle")
@@ -446,10 +532,14 @@ menu:
 	}
 	else if (choice == 6)
 	{
-		if (!read_vec3_range("Input velocity", input,
+		input[0] = input[1] = input[2] = 0;
+		normal[0] = normal[1] = 0;
+		normal[2] = 1;
+		overbounce = 1.0f;
+		if (!read_vec3_range("Input velocity (units per second)", input,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
-			|| !read_vec3_range("Collision normal", normal, -1.0f, 1.0f)
-			|| !read_float_range("Overbounce: ", &overbounce, 0.0f, 10.0f))
+			|| !read_vec3_range("Surface normal (direction away from the surface; use -1 to 1 per axis)", normal, -1.0f, 1.0f)
+			|| !read_float_range("Overbounce (1.0 keeps speed, greater values push away faster)", &overbounce, 0.0f, 10.0f))
 			goto invalid_input;
 
 		blocked = QW_TestServerClipVelocity(input, normal, output, overbounce);
@@ -459,15 +549,16 @@ menu:
 	}
 	else if (choice == 7)
 	{
-		float gravity, frame_time, scale;
+		float gravity = 800.0f, frame_time = 0.013f, scale = 1.0f;
 		vec3_t initial_velocity;
 
-		if (!read_vec3_range("Initial velocity", pmove.velocity,
+		pmove.velocity[0] = pmove.velocity[1] = pmove.velocity[2] = 0;
+		if (!read_vec3_range("Initial velocity (units per second)", pmove.velocity,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
-			|| !read_float_range("Gravity: ", &gravity, 0.0f, 10000.0f)
-			|| !read_float_range("Frame time in seconds: ", &frame_time,
+			|| !read_float_range("Gravity strength (positive pulls downward)", &gravity, 0.0f, 10000.0f)
+			|| !read_float_range("Frame time (seconds)", &frame_time,
 				0.0f, MAX_TEST_FRAMETIME)
-			|| !read_float_range("Gravity scale: ", &scale, -10.0f, 10.0f))
+			|| !read_float_range("Gravity scale (1.0 is normal, negative reverses gravity)", &scale, -10.0f, 10.0f))
 			goto invalid_input;
 
 		VectorCopy(pmove.velocity, initial_velocity);
@@ -482,13 +573,14 @@ menu:
 	}
 	else if (choice == 8)
 	{
-		float max_velocity;
+		float max_velocity = 2000.0f;
 		vec3_t initial_velocity;
 		int i;
 
-		if (!read_vec3_range("Initial velocity", pmove.velocity,
+		pmove.velocity[0] = pmove.velocity[1] = pmove.velocity[2] = 0;
+		if (!read_vec3_range("Initial velocity (units per second)", pmove.velocity,
 				-MAX_TEST_VELOCITY, MAX_TEST_VELOCITY)
-			|| !read_float_range("Maximum velocity: ", &max_velocity,
+			|| !read_float_range("Maximum speed for each axis", &max_velocity,
 				0.0f, MAX_TEST_VELOCITY))
 			goto invalid_input;
 
@@ -522,6 +614,8 @@ menu:
 	goto menu;
 
 invalid_input:
-	fprintf(stderr, "Invalid or missing input; enter numeric values.\n");
+	fprintf(stderr,
+		"Input could not be read. Please enter only the requested numbers "
+		"(use spaces between x, y, and z values).\n");
 	return 1;
 }
